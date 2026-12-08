@@ -46,6 +46,15 @@ const TOOL_META: Record<string, { description: string; inputSchema: z.ZodTypeAny
 const OUTWARD_TOOL_NAMES = new Set(["gmail_email_send"]);
 const OUTWARD = { outward: {} };
 
+// cinatra#5102: a registration states how the chat shows a call of the tool as
+// a step. `gmail_email_send` declares the label the chat shows when a call
+// completes. It is presentation only: the model sees and calls the tool as
+// before, and the field grants and refuses nothing. Spread from a constant so
+// an SDK config type without the field still accepts it.
+const CHAT_STEPS: Record<string, { chatStep: { label?: string; hidden?: boolean } }> = {
+  "gmail_email_send": { chatStep: { label: "Email sent" } },
+};
+
 export function registerGmailPrimitives(
   server: ExtensionMcpToolServer,
   resolveActor?: ConnectorActorResolver,
@@ -61,6 +70,7 @@ export function registerGmailPrimitives(
         description: meta.description,
         inputSchema: meta.inputSchema,
         ...(OUTWARD_TOOL_NAMES.has(name) ? OUTWARD : {}),
+        ...(CHAT_STEPS[name] ?? {}),
       },
       async (input): Promise<ExtensionMcpToolResult> => {
         // Build the actor SERVER-SIDE from the host-provided resolver; never
