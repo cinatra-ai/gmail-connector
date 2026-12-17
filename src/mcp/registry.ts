@@ -39,12 +39,23 @@ const TOOL_META: Record<string, { description: string; inputSchema: z.ZodTypeAny
 // cinatra#3745: `gmail_email_send` sends a message on a person's behalf, so its
 // registration declares `outward`: the host holds each call of it during an
 // agent run for the person's recorded decision. It takes free text and no
-// stored item, so it names no subject. No other tool here acts outward. A
-// declaration only adds a hold; it never authorizes a call. A host that does
-// not read the field ignores it. Spread from a constant so an SDK config type
-// without the field still accepts it.
+// stored item, so it names no subject. A declaration only adds a hold; it never
+// authorizes a call. A host that does not read the field ignores it. Spread
+// from a constant so an SDK config type without the field still accepts it.
 const OUTWARD_TOOL_NAMES = new Set(["gmail_email_send"]);
 const OUTWARD = { outward: {} };
+
+// cinatra#4515: `gmail_aliases_refresh` and `gmail_email_find_reply` state the
+// opposite, `outward: "none"`. The first reads the send-as addresses from Gmail
+// and stores them in this instance; the second reads a thread. Neither sends,
+// changes or deletes anything in the mailbox. The statement lets the host tell
+// "does not act outward" from "nothing stated". It is a statement, not a
+// permission: the host still decides the tool by its own rules. A host older
+// than SDK ABI 2.9.0 cannot read the value and holds the tool during an agent
+// run. `gmail_status` and `gmail_aliases_list` state nothing here yet. Spread
+// from a constant like `outward` above.
+const NO_OUTWARD_TOOL_NAMES = new Set(["gmail_aliases_refresh", "gmail_email_find_reply"]);
+const NO_OUTWARD = { outward: "none" as const };
 
 // cinatra#5102: a registration states how the chat shows a call of the tool as
 // a step. `gmail_email_send` declares the label the chat shows when a call
@@ -70,6 +81,7 @@ export function registerGmailPrimitives(
         description: meta.description,
         inputSchema: meta.inputSchema,
         ...(OUTWARD_TOOL_NAMES.has(name) ? OUTWARD : {}),
+        ...(NO_OUTWARD_TOOL_NAMES.has(name) ? NO_OUTWARD : {}),
         ...(CHAT_STEPS[name] ?? {}),
       },
       async (input): Promise<ExtensionMcpToolResult> => {
