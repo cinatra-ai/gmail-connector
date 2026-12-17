@@ -66,6 +66,7 @@
     "facadePrimitives": [
       "email_send"
     ],
-    "consumes": []
+    "consumes": [],
+    "mcpPrimitivePrefixes": ["gmail_"]
   }
 }
