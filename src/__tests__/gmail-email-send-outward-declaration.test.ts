@@ -6,7 +6,7 @@ import { registerGmailPrimitives } from "../mcp/registry";
 // its registration, so the host holds each call of it in an agent run for the
 // person's recorded decision. `gmail_email_send` takes free text and no stored item, so its declaration names no
 // subject: it is exactly `{}`. It is the only tool of this connector that
-// declares `outward: {}`; the two read tools state `outward: "none"` instead
+// declares `outward: {}`; the four read tools state `outward: "none"` instead
 // (outward-statements.test.ts).
 describe("gmail_email_send declares that it acts outward (cinatra#3745)", () => {
   function registeredConfigs(): Map<string, Record<string, unknown>> {
