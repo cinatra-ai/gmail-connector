@@ -5,8 +5,9 @@ import { registerGmailPrimitives } from "../mcp/registry";
 // cinatra#3745: a tool that sends a message on a person's behalf declares `outward` on
 // its registration, so the host holds each call of it in an agent run for the
 // person's recorded decision. `gmail_email_send` takes free text and no stored item, so its declaration names no
-// subject: it is exactly `{}`. No other tool of this connector acts outward,
-// and none declares it.
+// subject: it is exactly `{}`. It is the only tool of this connector that
+// declares `outward: {}`; the two read tools state `outward: "none"` instead
+// (outward-statements.test.ts).
 describe("gmail_email_send declares that it acts outward (cinatra#3745)", () => {
   function registeredConfigs(): Map<string, Record<string, unknown>> {
     const configs = new Map<string, Record<string, unknown>>();
@@ -26,9 +27,9 @@ describe("gmail_email_send declares that it acts outward (cinatra#3745)", () => 
     expect(config!.outward).toEqual({});
   });
 
-  it("declares outward on gmail_email_send only", () => {
+  it("declares outward: {} on gmail_email_send only", () => {
     const declared = [...registeredConfigs()]
-      .filter(([, config]) => "outward" in config)
+      .filter(([, config]) => typeof config.outward === "object" && config.outward !== null)
       .map(([name]) => name);
     expect(declared).toEqual(["gmail_email_send"]);
   });
