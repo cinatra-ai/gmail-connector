@@ -45,16 +45,22 @@ const TOOL_META: Record<string, { description: string; inputSchema: z.ZodTypeAny
 const OUTWARD_TOOL_NAMES = new Set(["gmail_email_send"]);
 const OUTWARD = { outward: {} };
 
-// cinatra#4515: `gmail_aliases_refresh` and `gmail_email_find_reply` state the
-// opposite, `outward: "none"`. The first reads the send-as addresses from Gmail
-// and stores them in this instance; the second reads a thread. Neither sends,
-// changes or deletes anything in the mailbox. The statement lets the host tell
-// "does not act outward" from "nothing stated". It is a statement, not a
-// permission: the host still decides the tool by its own rules. A host older
+// cinatra#4515: every tool of this connector except the sender states the
+// opposite, `outward: "none"`. `gmail_aliases_refresh` reads the send-as
+// addresses from Gmail and stores them in this instance; `gmail_email_find_reply`
+// reads a thread; `gmail_status` reports the connection status and
+// `gmail_aliases_list` returns the addresses this instance has stored. None of
+// them sends, changes or deletes anything in the mailbox. The statement lets the
+// host tell "does not act outward" from "nothing stated". It is a statement, not
+// a permission: the host still decides the tool by its own rules. A host older
 // than SDK ABI 2.9.0 cannot read the value and holds the tool during an agent
-// run. `gmail_status` and `gmail_aliases_list` state nothing here yet. Spread
-// from a constant like `outward` above.
-const NO_OUTWARD_TOOL_NAMES = new Set(["gmail_aliases_refresh", "gmail_email_find_reply"]);
+// run. Spread from a constant like `outward` above.
+const NO_OUTWARD_TOOL_NAMES = new Set([
+  "gmail_status",
+  "gmail_aliases_list",
+  "gmail_aliases_refresh",
+  "gmail_email_find_reply",
+]);
 const NO_OUTWARD = { outward: "none" as const };
 
 // cinatra#5102: a registration states how the chat shows a call of the tool as
