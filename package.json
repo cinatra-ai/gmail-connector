@@ -67,6 +67,8 @@
       "email_send"
     ],
     "consumes": [],
-    "mcpPrimitivePrefixes": ["gmail_"]
+    "mcpPrimitivePrefixes": ["gmail_"],
+    "connectionKeys": ["gmail"],
+    "uiSurface": "bundled-react"
   }
 }
