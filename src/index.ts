@@ -421,6 +421,9 @@ export async function sendGmailMessage(rawMessage: EmailSystemMessage, options?:
   };
 }
 
+/** Pages of ten candidates a search of the whole mailbox reads before it gives up. */
+const MAX_REPLY_SEARCH_PAGES = 10;
+
 export async function findGmailReplyInThread(input: {
   providerThreadId?: string;
   recipientEmail: string;
@@ -471,49 +474,66 @@ export async function findGmailReplyInThread(input: {
     }
   }
 
+  // Without a conversation id the whole mailbox is searched, whichever of its
+  // addresses the mail went to: an answer goes to the address that sent, which
+  // can be a send-as address, and an answer the person has binned is still an
+  // answer (cinatra#6836). With one, the search stays with mail to the main
+  // address: a mail elsewhere is not taken for a reply in that conversation.
+  const wholeMailbox = !input.providerThreadId;
   const queryParts = [`from:${recipientEmail}`];
-  if (senderEmail) {
+  if (!wholeMailbox && senderEmail) {
     queryParts.push(`to:${senderEmail}`);
   }
   if (input.sentAfter) {
     queryParts.push(`after:${Math.floor(new Date(input.sentAfter).getTime() / 1000)}`);
   }
-  const payload = await gmailFetch<{
-    messages?: Array<{ id?: string; threadId?: string }>;
-  }>({
-    pathname: `/messages?q=${encodeURIComponent(queryParts.join(" "))}&maxResults=10`,
-    userId: input.userId,
-  });
+  const search = `/messages?q=${encodeURIComponent(queryParts.join(" "))}&maxResults=10${wholeMailbox ? "&includeSpamTrash=true" : ""}`;
 
-  for (const message of payload.messages ?? []) {
-    if (!message.id) {
-      continue;
+  let pageToken: string | undefined;
+  for (let page = 0; page < MAX_REPLY_SEARCH_PAGES; page += 1) {
+    const payload = await gmailFetch<{
+      messages?: Array<{ id?: string; threadId?: string }>;
+      nextPageToken?: string;
+    }>({
+      pathname: pageToken ? `${search}&pageToken=${encodeURIComponent(pageToken)}` : search,
+      userId: input.userId,
+    });
+
+    for (const message of payload.messages ?? []) {
+      if (!message.id) {
+        continue;
+      }
+      const metadata = await getMessageMetadata(message.id, input.userId);
+      const fromHeader = metadata.payload?.headers?.find((header) => String(header.name ?? "").toLowerCase() === "from")?.value;
+      const subjectHeader = metadata.payload?.headers?.find((header) => String(header.name ?? "").toLowerCase() === "subject")?.value;
+      const fromEmail = parseEmailAddress(fromHeader);
+      if (!fromEmail || fromEmail === senderEmail || fromEmail !== recipientEmail) {
+        continue;
+      }
+      const internalDate = Number(metadata.internalDate ?? 0);
+      if (internalDate && internalDate < sentAfterTime) {
+        continue;
+      }
+      return {
+        providerId: "gmail",
+        providerMessageId: metadata.id ?? message.id,
+        providerThreadId: metadata.threadId ?? message.threadId,
+        internetMessageId:
+          metadata.payload?.headers?.find((header) => String(header.name ?? "").toLowerCase() === "message-id")?.value,
+        subject: subjectHeader ?? "(no subject)",
+        fromEmail,
+        snippet: metadata.snippet,
+        receivedAt: internalDate ? new Date(internalDate).toISOString() : new Date().toISOString(),
+      };
     }
-    const metadata = await getMessageMetadata(message.id, input.userId);
-    const fromHeader = metadata.payload?.headers?.find((header) => String(header.name ?? "").toLowerCase() === "from")?.value;
-    const subjectHeader = metadata.payload?.headers?.find((header) => String(header.name ?? "").toLowerCase() === "subject")?.value;
-    const fromEmail = parseEmailAddress(fromHeader);
-    if (!fromEmail || fromEmail === senderEmail || fromEmail !== recipientEmail) {
-      continue;
+
+    pageToken = payload.nextPageToken;
+    if (!wholeMailbox || !pageToken) {
+      return null;
     }
-    const internalDate = Number(metadata.internalDate ?? 0);
-    if (internalDate && internalDate < sentAfterTime) {
-      continue;
-    }
-    return {
-      providerId: "gmail",
-      providerMessageId: metadata.id ?? message.id,
-      providerThreadId: metadata.threadId ?? message.threadId,
-      internetMessageId:
-        metadata.payload?.headers?.find((header) => String(header.name ?? "").toLowerCase() === "message-id")?.value,
-      subject: subjectHeader ?? "(no subject)",
-      fromEmail,
-      snippet: metadata.snippet,
-      receivedAt: internalDate ? new Date(internalDate).toISOString() : new Date().toISOString(),
-    };
   }
 
-  return null;
+  throw new Error("Gmail found more mails than the reply search reads, so it cannot tell whether there is a reply.");
 }
 
 // DI host-coupling escape.
