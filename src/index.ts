@@ -471,17 +471,17 @@ export async function findGmailReplyInThread(input: {
     }
   }
 
+  // The whole mailbox is searched, whichever of its addresses the mail went to:
+  // an answer goes to the address that sent, which can be a send-as address, and
+  // an answer the person has binned is still an answer (cinatra#6836).
   const queryParts = [`from:${recipientEmail}`];
-  if (senderEmail) {
-    queryParts.push(`to:${senderEmail}`);
-  }
   if (input.sentAfter) {
     queryParts.push(`after:${Math.floor(new Date(input.sentAfter).getTime() / 1000)}`);
   }
   const payload = await gmailFetch<{
     messages?: Array<{ id?: string; threadId?: string }>;
   }>({
-    pathname: `/messages?q=${encodeURIComponent(queryParts.join(" "))}&maxResults=10`,
+    pathname: `/messages?q=${encodeURIComponent(queryParts.join(" "))}&maxResults=10&includeSpamTrash=true`,
     userId: input.userId,
   });
 
