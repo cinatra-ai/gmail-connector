@@ -13,6 +13,6 @@ Gmail connector for cinatra. Implements the `EmailConnector` interface and regis
 - Send email from a connected Gmail account on a user's behalf via the `gmail_email_send` MCP primitive
 - Send as one of the user's verified Gmail send-as aliases
 - Fetch and cache the user's send-as alias list via `gmail_aliases_list` and `gmail_aliases_refresh`
-- Detect replies to previously sent messages via `gmail_email_find_reply`, whichever address of the mailbox they were sent to
+- Detect replies to previously sent messages via `gmail_email_find_reply`, in the given conversation, or without one in the whole mailbox (every address of it, the bin and spam included)
 - Report connection status (connected / not_connected / incomplete) via `gmail_status`
 - Development-mode recipient override: redirect all outbound sends to a configured address during testing
