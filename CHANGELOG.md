@@ -24,6 +24,7 @@ project's merged pull request and release-tag history.
 
 ## Unreleased
 
+- Fixed: an email that Gmail accepted is reported as sent also when its Message-ID cannot be read afterwards. Before, the send was reported as an error although the email had left.
 - Changed: `cinatra/logo.svg` is now the current multi-colour Gmail mark.
 - ci: adopt source-leak-gate (#1)
 - ci: adopt source-leak-gate (#2)
@@ -50,4 +51,5 @@ project's merged pull request and release-tag history.
 - chore: add cinatra.vendor connector provenance metadata (#36)
 - fix(mcp): bind Gmail send/reply identity to the trusted session actor (#37)
 - chore(deps): declare cinatra.consumes for closure-gate enrollment (#38)
-
+- fix(send): a mail can be sent from the mailbox's own address when it differs from the person's Cinatra login
+- fix(send): the addresses a mailbox can send from are read from Gmail at each question and hold only those that Gmail sends from
