@@ -50,4 +50,5 @@ project's merged pull request and release-tag history.
 - chore: add cinatra.vendor connector provenance metadata (#36)
 - fix(mcp): bind Gmail send/reply identity to the trusted session actor (#37)
 - chore(deps): declare cinatra.consumes for closure-gate enrollment (#38)
-
+- fix(send): a mail can be sent from the mailbox's own address when it differs from the person's Cinatra login
+- fix(send): the addresses a mailbox can send from are read from Gmail at each question and hold only those that Gmail sends from
