@@ -39,11 +39,11 @@ function stubDeps(fetchImpl = apiFetchMock): GmailConnectorDeps {
     readConnectorConfigFromDatabase: vi.fn((_id: string, fallback: unknown) => fallback) as never,
     writeConnectorConfigToDatabase: vi.fn(),
     nango: {
-      getPrimarySavedConnection: vi.fn(() => null),
+      getPrimarySavedConnection: vi.fn(() => ({ providerConfigKey: "k", connectionId: "c", email: "me@example.com" })),
       clearConnectionRecords: vi.fn(async () => undefined),
     },
     oauth: {
-      getStatus: vi.fn(async () => ({ status: "not_connected" as const })),
+      getStatus: vi.fn(async () => ({ status: "connected" as const, accountEmail: "me@example.com" })),
       apiFetch: fetchImpl as never,
       refreshAccessTokenIfNeeded: refreshMock,
     },

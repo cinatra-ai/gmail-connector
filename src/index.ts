@@ -187,15 +187,27 @@ function normalizeSendAsAliases(
     .sort((left, right) => left.email.localeCompare(right.email));
 }
 
+/**
+ * Whether Gmail sends from this address now. The Gmail API states a
+ * verification status for custom "from" aliases only; the account's one
+ * primary address has none and can always send.
+ */
+function canSendAs(alias: { isPrimary?: boolean; verificationStatus?: string }) {
+  return alias.isPrimary === true || String(alias.verificationStatus ?? "").toLowerCase() === "accepted";
+}
+
 async function resolveGmailFromEmail(requestedFromEmail?: string, userId?: string) {
-  const oauthSettings = await getGmailDeps().oauth.refreshAccessTokenIfNeeded(
-    userId ? { userId, connectorKey: "gmail" } : undefined,
-  );
-  const connectedAccountEmail = parseEmailAddress(oauthSettings.accountEmail);
+  // The mailbox's own address is the one saved with the person's connection.
+  // The address in the token answer can be the person's Cinatra login, which
+  // this mailbox need not be able to send from (cinatra#7121).
+  const connectedAccountEmail = (await getGmailConnectorStatus(userId)).accountEmail;
   const normalizedRequestedFromEmail = parseEmailAddress(requestedFromEmail);
 
-  if (!normalizedRequestedFromEmail || normalizedRequestedFromEmail === connectedAccountEmail) {
-    return oauthSettings.accountEmail ?? requestedFromEmail ?? "";
+  if (
+    connectedAccountEmail &&
+    (!normalizedRequestedFromEmail || normalizedRequestedFromEmail === parseEmailAddress(connectedAccountEmail))
+  ) {
+    return connectedAccountEmail;
   }
 
   let aliases;
@@ -208,23 +220,27 @@ async function resolveGmailFromEmail(requestedFromEmail?: string, userId?: strin
     );
   }
 
-  const matchingAlias = (aliases.sendAs ?? []).find(
-    (alias) => parseEmailAddress(alias.sendAsEmail) === normalizedRequestedFromEmail,
+  // Without a named sender, the account's primary address sends.
+  const matchingAlias = (aliases.sendAs ?? []).find((alias) =>
+    normalizedRequestedFromEmail
+      ? parseEmailAddress(alias.sendAsEmail) === normalizedRequestedFromEmail
+      : alias.isPrimary === true,
   );
 
   if (!matchingAlias) {
+    if (!normalizedRequestedFromEmail) return "";
     throw new Error(
       `The connected Gmail account cannot send as ${requestedFromEmail}. Add that address as a Gmail send-as alias first, then reconnect the Google account if needed.`,
     );
   }
 
-  if (String(matchingAlias.verificationStatus ?? "").toLowerCase() !== "accepted") {
+  if (!canSendAs(matchingAlias)) {
     throw new Error(
       `The Gmail send-as alias ${requestedFromEmail} is not verified yet. Verify it in Gmail administration before sending campaign emails.`,
     );
   }
 
-  return matchingAlias.sendAsEmail ?? requestedFromEmail;
+  return matchingAlias.sendAsEmail ?? requestedFromEmail ?? "";
 }
 
 export async function getGmailConnectorStatus(userId?: string) {
