@@ -17,9 +17,12 @@ const SEND_AS = [
   { sendAsEmail: "new@example.com", verificationStatus: "pending" },
 ];
 
+// The documented paths of the Gmail API; any other request is refused.
+const GMAIL = "https://gmail.googleapis.com/gmail/v1/users/me";
+
 let sentFrom: string[];
 
-function useMailbox(savedEmail: string | undefined): void {
+function useMailbox(savedEmail: string | undefined, { aliasesFail = false } = {}): void {
   const deps = {
     readConnectorConfigFromDatabase: (_id: string, fallback: unknown) => fallback,
     writeConnectorConfigToDatabase: vi.fn(),
@@ -31,13 +34,17 @@ function useMailbox(savedEmail: string | undefined): void {
       getStatus: vi.fn(),
       refreshAccessTokenIfNeeded: async () => ({ accessToken: "t", accountEmail: LOGIN }),
       apiFetch: async ({ url, body }: { url: string; body?: { raw: string } }) => {
-        if (url.endsWith("/configuration/sendAs")) return { sendAs: SEND_AS };
-        if (url.endsWith("/messages/send")) {
+        if (url === `${GMAIL}/settings/sendAs`) {
+          if (aliasesFail) throw new Error("the alias lookup fails");
+          return { sendAs: SEND_AS };
+        }
+        if (url === `${GMAIL}/messages/send`) {
           const mail = Buffer.from(body!.raw, "base64url").toString("utf8");
           sentFrom.push(/^From: (.*)$/m.exec(mail)![1].trim());
           return { id: "m-1", threadId: "t-1" };
         }
-        return {};
+        if (url.startsWith(`${GMAIL}/messages/m-1?format=metadata`)) return {};
+        throw new Error(`Not a path of the Gmail API: ${url}`);
       },
     },
     requireSessionUserId: vi.fn(),
@@ -54,18 +61,19 @@ beforeEach(() => {
 afterEach(() => _resetGmailDepsForTests());
 
 describe("the sender of a Gmail message", () => {
-  for (const [saved, name] of [
-    [MAILBOX, "saved with the connection"],
-    [undefined, "not saved with the connection"],
+  // A saved address needs no alias lookup, so that lookup fails there.
+  for (const [saved, name, aliasesFail] of [
+    [MAILBOX, "saved with the connection", true],
+    [undefined, "not saved with the connection", false],
   ] as const) {
     it(`the mailbox's own address sends when it is ${name}`, async () => {
-      useMailbox(saved);
+      useMailbox(saved, { aliasesFail });
       await send(MAILBOX.toUpperCase());
       expect(sentFrom).toEqual([MAILBOX]);
     });
 
     it(`without a named sender the mailbox's own address sends when it is ${name}`, async () => {
-      useMailbox(saved);
+      useMailbox(saved, { aliasesFail });
       await send();
       expect(sentFrom).toEqual([MAILBOX]);
     });

@@ -1,5 +1,5 @@
 // Gmail API failure classification for the send-as path
-// (`settings.sendAs.list` on `/configuration/sendAs`).
+// (`settings.sendAs.list` on `/settings/sendAs`).
 //
 // The connector reaches Gmail through the host-injected `deps.oauth.apiFetch`
 // (the shared Google-OAuth surface), so every way that call can fail arrives

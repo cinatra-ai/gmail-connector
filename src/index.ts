@@ -142,7 +142,7 @@ async function listGmailSendAsAliases() {
       treatAsAlias?: boolean;
     }>;
   }>({
-    pathname: "/configuration/sendAs",
+    pathname: "/settings/sendAs",
   });
 }
 
@@ -157,7 +157,7 @@ async function listGmailSendAsAliasesForUser(userId: string) {
       treatAsAlias?: boolean;
     }>;
   }>({
-    pathname: "/configuration/sendAs",
+    pathname: "/settings/sendAs",
     userId,
   });
 }

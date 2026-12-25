@@ -34,12 +34,18 @@ const searchFetchMock = vi.fn(async (_input?: { url: string }, _options?: { user
   messages: [],
 }));
 
+const savedConnectionMock = vi.fn((_connectorKey: string, _options?: { userId?: string }) => ({
+  providerConfigKey: "k",
+  connectionId: "c",
+  email: "me@example.com",
+}));
+
 function stubDeps(fetchImpl = apiFetchMock): GmailConnectorDeps {
   return {
     readConnectorConfigFromDatabase: vi.fn((_id: string, fallback: unknown) => fallback) as never,
     writeConnectorConfigToDatabase: vi.fn(),
     nango: {
-      getPrimarySavedConnection: vi.fn(() => ({ providerConfigKey: "k", connectionId: "c", email: "me@example.com" })),
+      getPrimarySavedConnection: savedConnectionMock as never,
       clearConnectionRecords: vi.fn(async () => undefined),
     },
     oauth: {
@@ -49,6 +55,11 @@ function stubDeps(fetchImpl = apiFetchMock): GmailConnectorDeps {
     },
     requireSessionUserId: vi.fn(async () => "should-not-be-used"),
   };
+}
+
+/** The scopes in which the saved connection, and so the sender address, was read. */
+function savedConnectionScopes(): unknown[] {
+  return savedConnectionMock.mock.calls.map((call) => call[1]);
 }
 
 /** Every userId that reached the authenticated OAuth surface (refresh + apiFetch). */
@@ -83,6 +94,7 @@ describe("gmail MCP primitives — identity is bound to the trusted actor, not i
     const ids = scopedUserIds();
     expect(ids.length).toBeGreaterThan(0);
     expect(ids.every((id) => id === "trusted-user")).toBe(true);
+    expect(savedConnectionScopes()).toEqual([{ scope: "user", userId: "trusted-user" }]);
   });
 
   it("gmail_email_send REJECTS a model-supplied userId fail-closed (no API call happens)", async () => {
@@ -164,6 +176,7 @@ describe("registerGmailPrimitives — the registry builds the actor server-side 
       actor: { userId: "spoofed-actor" },
     });
     expect(scopedUserIds().every((id) => id === "resolved-user")).toBe(true);
+    expect(savedConnectionScopes()).toEqual([{ scope: "user", userId: "resolved-user" }]);
   });
 
   it("absent resolver → app-scope (undefined userId)", async () => {
