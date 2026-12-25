@@ -119,22 +119,32 @@ const MESSAGE_ID_READ_MS = 10_000;
  * look unsent, and the caller would send it again.
  */
 async function readSentMessageId(messageId: string, userId?: string): Promise<string | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const payload = await gmailFetch<{
+    const controller = new AbortController();
+    const timeout = new Promise<undefined>((resolve) => {
+      timer = setTimeout(() => {
+        resolve(undefined);
+        controller.abort();
+      }, MESSAGE_ID_READ_MS);
+    });
+    const read = gmailFetch<{
       payload?: {
         headers?: Array<{ name?: string; value?: string }>;
       };
     }>({
       pathname: `/messages/${encodeURIComponent(messageId)}?format=metadata&metadataHeaders=Message-ID`,
       userId,
-      signal: AbortSignal.timeout(MESSAGE_ID_READ_MS),
-    });
-    const value: unknown = payload.payload?.headers?.find(
+      signal: controller.signal,
+    }).then(({ payload }) => payload?.headers?.find(
       (header) => String(header.name ?? "").toLowerCase() === "message-id",
-    )?.value;
+    )?.value);
+    const value = await Promise.race([read, timeout]);
     if (typeof value === "string" && value.trim()) return value;
   } catch {
-    // Said below, without the text of the error: it can hold an address.
+    // The error may contain an address.
+  } finally {
+    clearTimeout(timer);
   }
   console.warn("[gmail-connector] the Message-ID of a sent email could not be read (send succeeded)");
   return undefined;
@@ -460,7 +470,7 @@ export async function sendGmailMessage(rawMessage: EmailSystemMessage, options?:
     message.textBody,
   ];
 
-  const accepted = await gmailFetch<{ id?: string; threadId?: string } | null>({
+  const accepted = await gmailFetch<{ id?: unknown; threadId?: unknown } | null>({
     pathname: "/messages/send",
     method: "POST",
     body: {
@@ -471,11 +481,13 @@ export async function sendGmailMessage(rawMessage: EmailSystemMessage, options?:
   });
 
   const sentAt = new Date().toISOString();
-  const internetMessageId = accepted?.id ? await readSentMessageId(accepted.id, options?.userId) : undefined;
+  const { id, threadId } = accepted ?? {};
+  const providerMessageId = typeof id === "string" && id.trim() ? id : "";
+  const internetMessageId = providerMessageId ? await readSentMessageId(providerMessageId, options?.userId) : undefined;
   return {
     providerId: "gmail",
-    providerMessageId: accepted?.id ?? "",
-    ...(accepted?.threadId ? { providerThreadId: accepted.threadId } : {}),
+    providerMessageId,
+    ...(typeof threadId === "string" && threadId.trim() ? { providerThreadId: threadId } : {}),
     ...(internetMessageId ? { internetMessageId } : {}),
     sentAt,
   };
