@@ -99,7 +99,7 @@ export interface GmailOAuthCapability {
   /** Perform an authenticated Google REST call, refreshing the token if needed. */
   apiFetch<T>(
     input: { url: string; method?: string; body?: unknown },
-    options?: { userId?: string; connectorKey?: GmailGoogleConnectorKey },
+    options?: { userId?: string; connectorKey?: GmailGoogleConnectorKey; signal?: AbortSignal },
   ): Promise<T>;
   /** Ensure a fresh access token, returning the current token bundle. */
   refreshAccessTokenIfNeeded(input?: {

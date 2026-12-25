@@ -24,6 +24,7 @@ project's merged pull request and release-tag history.
 
 ## Unreleased
 
+- Fixed: an email that Gmail accepted is reported as sent also when its Message-ID cannot be read afterwards. Before, the send was reported as an error although the email had left.
 - Changed: `cinatra/logo.svg` is now the current multi-colour Gmail mark.
 - ci: adopt source-leak-gate (#1)
 - ci: adopt source-leak-gate (#2)
