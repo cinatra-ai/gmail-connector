@@ -52,3 +52,4 @@ project's merged pull request and release-tag history.
 - chore(deps): declare cinatra.consumes for closure-gate enrollment (#38)
 - fix(send): a mail can be sent from the mailbox's own address when it differs from the person's Cinatra login
 - fix(sender-addresses): the addresses a mailbox can send from are read from the path that the Gmail API documents
+- fix(sender-addresses): the list holds only addresses that Gmail sends from now, belongs to the connected mailbox, and the alias tools read it for the acting person

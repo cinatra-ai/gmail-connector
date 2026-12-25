@@ -16,6 +16,8 @@ type GmailConnectorSettings = {
     displayName?: string;
   }>;
   sendAsSyncedAt?: string;
+  /** The connection a person's list was read from; see readUserSettings. */
+  sendAsConnection?: string;
 };
 
 function getSettingsConnectorId(userId?: string) {
@@ -45,7 +47,32 @@ function readSettings(userId?: string) {
     sendAsAddresses: current.sendAsAddresses ?? legacy.sendAsAddresses,
     sendAsAliases: current.sendAsAliases ?? [],
     sendAsSyncedAt: current.sendAsSyncedAt ?? legacy.sendAsSyncedAt,
+    sendAsConnection: current.sendAsConnection,
   };
+}
+
+/** A person's saved connection: the mailbox, else their Google account. */
+function savedUserConnection(userId: string) {
+  const { nango } = getGmailDeps();
+  return (
+    nango.getPrimarySavedConnection("gmail", { scope: "user", userId }) ??
+    nango.getPrimarySavedConnection("googleOAuth", { scope: "user", userId })
+  );
+}
+
+function userConnectionKey(userId: string): string | undefined {
+  const connection = savedUserConnection(userId);
+  return connection ? `${connection.connectionId} ${parseEmailAddress(connection.email)}` : undefined;
+}
+
+/**
+ * A person's stored list counts only for the connection it was read from. After
+ * a disconnect, or once another account is connected, the old one is no list of
+ * that mailbox, also when the refresh after the connection was saved failed.
+ */
+function readUserSettings(userId: string): GmailConnectorSettings {
+  const settings = readSettings(userId);
+  return settings.sendAsConnection && settings.sendAsConnection === userConnectionKey(userId) ? settings : {};
 }
 
 function writeSettings(value: GmailConnectorSettings, userId?: string) {
@@ -246,15 +273,7 @@ async function resolveGmailFromEmail(requestedFromEmail?: string, userId?: strin
 export async function getGmailConnectorStatus(userId?: string) {
   const deps = getGmailDeps();
   if (userId) {
-    const savedConnection =
-      deps.nango.getPrimarySavedConnection("gmail", {
-        scope: "user",
-        userId,
-      }) ??
-      deps.nango.getPrimarySavedConnection("googleOAuth", {
-        scope: "user",
-        userId,
-      });
+    const savedConnection = savedUserConnection(userId);
 
     if (savedConnection) {
       return {
@@ -275,7 +294,7 @@ export async function getGmailConnectorStatus(userId?: string) {
 }
 
 export function getStoredGmailSendAsAddresses(userId?: string) {
-  const settings = readSettings(userId);
+  const settings = userId ? readUserSettings(userId) : readSettings();
   const aliases: GmailSendAsAlias[] =
     settings.sendAsAliases && settings.sendAsAliases.length > 0
       ? settings.sendAsAliases
@@ -344,31 +363,28 @@ export async function clearStoredUserGmailSendAsAddresses(userId: string) {
   writeSettings({}, userId);
 }
 
-export async function refreshGmailSendAsAddresses() {
-  const aliases = await listGmailSendAsAliases();
-  const addresses = normalizeSendAsAddresses(aliases.sendAs);
-  const normalizedAliases = normalizeSendAsAliases(aliases.sendAs);
-  writeSettings({
-    sendAsAddresses: addresses,
-    sendAsAliases: normalizedAliases,
+/** The list to store: only the addresses Gmail sends from now. */
+function sendAsSettings(sendAs: Awaited<ReturnType<typeof listGmailSendAsAliases>>["sendAs"]) {
+  const usable = (sendAs ?? []).filter(canSendAs);
+  return {
+    sendAsAddresses: normalizeSendAsAddresses(usable),
+    sendAsAliases: normalizeSendAsAliases(usable),
     sendAsSyncedAt: new Date().toISOString(),
-  });
-  return normalizedAliases;
+  };
+}
+
+export async function refreshGmailSendAsAddresses() {
+  const settings = sendAsSettings((await listGmailSendAsAliases()).sendAs);
+  writeSettings(settings);
+  return settings.sendAsAliases;
 }
 
 export async function refreshUserGmailSendAsAddresses(userId: string) {
-  const aliases = await listGmailSendAsAliasesForUser(userId);
-  const addresses = normalizeSendAsAddresses(aliases.sendAs);
-  const normalizedAliases = normalizeSendAsAliases(aliases.sendAs);
-  writeSettings(
-    {
-      sendAsAddresses: addresses,
-      sendAsAliases: normalizedAliases,
-      sendAsSyncedAt: new Date().toISOString(),
-    },
-    userId,
-  );
-  return normalizedAliases;
+  // Read first: a connection that changes during the request makes the list void.
+  const sendAsConnection = userConnectionKey(userId);
+  const settings = sendAsSettings((await listGmailSendAsAliasesForUser(userId)).sendAs);
+  writeSettings({ ...settings, sendAsConnection }, userId);
+  return settings.sendAsAliases;
 }
 
 // Connector-level dev-mode redirect chokepoint.

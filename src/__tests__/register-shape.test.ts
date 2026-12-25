@@ -35,7 +35,17 @@ function makeCtx(configRows: Record<string, unknown>) {
       resolveProviders: (capability: string) =>
         capability === "@cinatra-ai/host:connector-config"
           ? [{ packageName: "@cinatra-ai/host", impl: { read, write: vi.fn(), delete: vi.fn() } }]
-          : [],
+          : capability === "nango-system"
+            ? [
+                {
+                  packageName: "@example/connections",
+                  impl: {
+                    isNangoConfigured: () => true,
+                    getPrimarySavedNangoConnection: () => ({ connectionId: "c-1", email: "ada@example.com" }),
+                  },
+                },
+              ]
+            : [],
     },
     authSession: { getActor: vi.fn(async () => ({ userId: "u1" })) },
   } as unknown as ExtensionHostContext;
@@ -62,6 +72,7 @@ describe("register(ctx) — capability shape", () => {
   it("email-sender-identities: app discriminator + structured per-user identities from the synced store", () => {
     const { ctx, registered } = makeCtx({
       "gmail_user:u1": {
+        sendAsConnection: "c-1 ada@example.com",
         sendAsAliases: [
           { email: "ada@example.com", displayName: "Ada" },
           { email: "ops@example.com" },

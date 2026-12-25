@@ -4,11 +4,12 @@ import {
   getGmailConnectorStatus,
   getStoredGmailSendAsAddresses,
   refreshGmailSendAsAddresses,
+  refreshUserGmailSendAsAddresses,
   sendGmailMessage,
   findGmailReplyInThread,
 } from "../index";
 
-// The account a send / reply-lookup acts on is bound to the TRUSTED actor of
+// The account a send, a reply-lookup or an alias tool acts on is bound to the TRUSTED actor of
 // the current invocation (the host builds `request.actor` server-side — from
 // the agent-run owner on the passthrough path, or from the MCP request store
 // on the native-relay path; see ./registry). It is NEVER taken from tool
@@ -74,12 +75,13 @@ export function createGmailPrimitiveHandlers() {
       return getGmailConnectorStatus();
     },
 
-    "gmail_aliases_list": async (_request: ExtensionPrimitiveRequest<unknown>) => {
-      return getStoredGmailSendAsAddresses();
+    "gmail_aliases_list": async (request: ExtensionPrimitiveRequest<unknown>) => {
+      return getStoredGmailSendAsAddresses(trustedUserIdFromActor(request.actor));
     },
 
-    "gmail_aliases_refresh": async (_request: ExtensionPrimitiveRequest<unknown>) => {
-      return refreshGmailSendAsAddresses();
+    "gmail_aliases_refresh": async (request: ExtensionPrimitiveRequest<unknown>) => {
+      const userId = trustedUserIdFromActor(request.actor);
+      return userId ? refreshUserGmailSendAsAddresses(userId) : refreshGmailSendAsAddresses();
     },
 
     "gmail_email_send": async (request: ExtensionPrimitiveRequest<unknown>) => {
