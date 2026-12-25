@@ -29,7 +29,7 @@ import { gmailAPIConnector } from "./definition";
 import {
   findGmailReplyInThread,
   getGmailConnectorStatus,
-  getStoredGmailSendAsAddresses,
+  readGmailSenderAddresses,
   sendGmailMessage,
 } from "./index";
 
@@ -55,15 +55,14 @@ async function getStatus(opts?: {
   return getGmailConnectorStatus(opts?.userId);
 }
 
-// OPTIONAL contract method: the per-user "send-as" aliases this mailbox can
-// send from. Consumed registration-driven (e.g. HITL schema enrichment asks
-// every `email-send` provider that implements it) — the host never imports
-// this package for alias data.
+// OPTIONAL contract method: the addresses the mailbox of this person can send
+// from, read from Gmail at each question (cinatra#7121). Consumed
+// registration-driven (every `email-send` provider that implements it is
+// asked) — the host never imports this package for alias data.
 async function listFromAddresses(opts?: {
   userId?: string;
 }): Promise<Array<{ email: string; displayName?: string }>> {
-  const { aliases } = getStoredGmailSendAsAddresses(opts?.userId);
-  return (aliases ?? []).map((a) => ({ email: a.email, displayName: a.displayName }));
+  return readGmailSenderAddresses(opts?.userId);
 }
 
 export const gmailEmailConnector: EmailConnector = {
