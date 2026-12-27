@@ -187,20 +187,48 @@ function normalizeSendAsAliases(
     .sort((left, right) => left.email.localeCompare(right.email));
 }
 
+type GmailSendAs = { sendAsEmail?: string; displayName?: string; isPrimary?: boolean; verificationStatus?: string };
+
+/** The sender addresses of the mailbox, read from Gmail for one question. Nothing of it is kept. */
+async function readGmailSendAs(userId?: string): Promise<GmailSendAs[]> {
+  const { sendAs } = await gmailFetch<{ sendAs?: GmailSendAs[] }>({ pathname: "/settings/sendAs", userId });
+  if (!Array.isArray(sendAs)) throw new Error("Gmail did not return the sender addresses of the mailbox.");
+  return sendAs;
+}
+
+/**
+ * Whether Gmail sends from this address now. The Gmail API states a
+ * verification status for custom "from" aliases only; the account has one
+ * primary address, which has none and can always send.
+ */
+function canSendAs(alias: GmailSendAs) {
+  return alias.isPrimary === true || String(alias.verificationStatus ?? "").toLowerCase() === "accepted";
+}
+
+/** The addresses the connected mailbox of this person can send from now. Rejects
+ *  when Gmail does not say. The stored list is another one and is not used. */
+export async function readGmailSenderAddresses(userId?: string): Promise<GmailSendAsAlias[]> {
+  if ((await getGmailConnectorStatus(userId)).status !== "connected") return [];
+  return normalizeSendAsAliases((await readGmailSendAs(userId)).filter(canSendAs));
+}
+
 async function resolveGmailFromEmail(requestedFromEmail?: string, userId?: string) {
-  const oauthSettings = await getGmailDeps().oauth.refreshAccessTokenIfNeeded(
-    userId ? { userId, connectorKey: "gmail" } : undefined,
-  );
-  const connectedAccountEmail = parseEmailAddress(oauthSettings.accountEmail);
+  // The address of the mailbox itself is the one saved with the connection of
+  // the person. The address in the token answer can be their Cinatra login,
+  // which this mailbox need not be able to send from (cinatra#7121).
+  const connectedAccountEmail = (await getGmailConnectorStatus(userId)).accountEmail;
   const normalizedRequestedFromEmail = parseEmailAddress(requestedFromEmail);
 
-  if (!normalizedRequestedFromEmail || normalizedRequestedFromEmail === connectedAccountEmail) {
-    return oauthSettings.accountEmail ?? requestedFromEmail ?? "";
+  if (
+    connectedAccountEmail &&
+    (!normalizedRequestedFromEmail || normalizedRequestedFromEmail === parseEmailAddress(connectedAccountEmail))
+  ) {
+    return connectedAccountEmail;
   }
 
   let aliases;
   try {
-    aliases = userId ? await listGmailSendAsAliasesForUser(userId) : await listGmailSendAsAliases();
+    aliases = await readGmailSendAs(userId);
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unable to load Gmail send-as aliases.";
     throw new Error(
@@ -208,23 +236,27 @@ async function resolveGmailFromEmail(requestedFromEmail?: string, userId?: strin
     );
   }
 
-  const matchingAlias = (aliases.sendAs ?? []).find(
-    (alias) => parseEmailAddress(alias.sendAsEmail) === normalizedRequestedFromEmail,
+  // Without a named sender, the primary address of the account sends.
+  const matchingAlias = aliases.find((alias) =>
+    normalizedRequestedFromEmail
+      ? parseEmailAddress(alias.sendAsEmail) === normalizedRequestedFromEmail
+      : alias.isPrimary === true,
   );
 
   if (!matchingAlias) {
+    if (!normalizedRequestedFromEmail) return "";
     throw new Error(
       `The connected Gmail account cannot send as ${requestedFromEmail}. Add that address as a Gmail send-as alias first, then reconnect the Google account if needed.`,
     );
   }
 
-  if (String(matchingAlias.verificationStatus ?? "").toLowerCase() !== "accepted") {
+  if (!canSendAs(matchingAlias)) {
     throw new Error(
       `The Gmail send-as alias ${requestedFromEmail} is not verified yet. Verify it in Gmail administration before sending campaign emails.`,
     );
   }
 
-  return matchingAlias.sendAsEmail ?? requestedFromEmail;
+  return matchingAlias.sendAsEmail ?? requestedFromEmail ?? "";
 }
 
 export async function getGmailConnectorStatus(userId?: string) {
