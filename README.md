@@ -6,6 +6,7 @@ Gmail connector for cinatra. Implements the `EmailConnector` interface and regis
 
 - `@cinatra-ai/sdk-extensions` (the Cinatra extension SDK, peer dependency)
 - `@cinatra-ai/email-connector` (the facade extension that routes `email_send` to the active email provider)
+- `@cinatra-ai/google-oauth-connector` (required: holds the shared Google client that every account connection uses)
 - Google Gmail API via OAuth through Nango (`gmail` connector key)
 
 ## Capabilities
