@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { _resetGmailDepsForTests, registerGmailConnector, type GmailConnectorDeps } from "../deps";
 import { gmailEmailConnector } from "../email-connector";
-import { createGmailPrimitiveHandlers } from "../mcp/handlers";
 
 vi.mock("server-only", () => ({}));
 
@@ -51,21 +50,9 @@ afterEach(() => {
   _resetGmailDepsForTests();
 });
 
-const ROADS: Array<[string, () => Promise<unknown>]> = [
-  ["the email provider", () => gmailEmailConnector.send(MAIL, { userId: "u-1" })],
-  [
-    "the gmail_email_send tool",
-    () =>
-      createGmailPrimitiveHandlers().gmail_email_send({
-        primitiveName: "gmail_email_send",
-        input: MAIL,
-        actor: { userId: "u-1" },
-        mode: "deterministic",
-      } as never),
-  ],
-];
+const send = () => gmailEmailConnector.send(MAIL, { userId: "u-1" });
 
-describe.each(ROADS)("a mail Gmail accepted, sent through %s", (_road, send) => {
+describe("a mail Gmail accepted", () => {
   it("is reported with its Message-ID", async () => {
     vi.useFakeTimers();
     useGmail(() => SENT, () => messageId("<a@mail>"));

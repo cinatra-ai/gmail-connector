@@ -20,7 +20,6 @@ const repoRoot = path.resolve(__dirname, "../../../../..");
 const ALLOWED = new Set([
   "extensions/cinatra-ai/gmail-connector/src/index.ts", // definition site
   "extensions/cinatra-ai/gmail-connector/src/email-connector.ts", // EmailConnector adapter — delegates straight to sendGmailMessage so the dev override still wraps the call
-  "extensions/cinatra-ai/gmail-connector/src/mcp/handlers.ts", // gmail_email_send MCP handler — applyDevelopmentRecipientOverride applied inside sendGmailMessage
   "src/lib/email-system.ts", // canonical chokepoint sendEmailThroughSystem
   "src/lib/trigger-email-send-use-cases.ts", // dependency injection path
 ]);
