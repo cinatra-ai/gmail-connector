@@ -93,7 +93,7 @@ function buildDeps(ctx: ExtensionHostContext): GmailConnectorDeps {
         oauth().getStatus() as ReturnType<GmailConnectorDeps["oauth"]["getStatus"]>,
       apiFetch: <T>(
         input: { url: string; method?: string; body?: unknown },
-        options?: { userId?: string; connectorKey?: "gmail" | "googleOAuth" },
+        options?: { userId?: string; connectorKey?: "gmail" | "googleOAuth"; signal?: AbortSignal },
       ) => oauth().apiFetch<T>(input, options),
       refreshAccessTokenIfNeeded: (input) =>
         oauth().refreshAccessTokenIfNeeded(input) as ReturnType<
