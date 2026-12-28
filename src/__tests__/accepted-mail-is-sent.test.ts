@@ -178,7 +178,9 @@ describe.each(ROADS)("a mail Gmail accepted, sent through %s", (_road, send) => 
 
   it("is an error only when Gmail refuses the send itself", async () => {
     const read = vi.fn();
-    useGmail(fails, read);
+    useGmail(() => {
+      throw Object.assign(new Error("quota"), { status: 403 });
+    }, read);
     await expect(send()).rejects.toThrow("quota");
     expect(posts).toBe(1);
     expect(read).not.toHaveBeenCalled();

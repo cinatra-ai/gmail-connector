@@ -24,6 +24,7 @@ project's merged pull request and release-tag history.
 
 ## Unreleased
 
+- Fixed: a failed send now says whether the email may be out. A failure before the send request, and a request that Gmail refused, say that nothing was sent (error code `tool_error`). Without a clear answer from Gmail the error says to check the Sent folder before sending again.
 - Fixed: an email that Gmail accepted is reported as sent also when its Message-ID cannot be read afterwards. Before, the send was reported as an error although the email had left.
 - Changed: `cinatra/logo.svg` is now the current multi-colour Gmail mark.
 - ci: adopt source-leak-gate (#1)
