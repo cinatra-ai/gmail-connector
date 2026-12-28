@@ -5,6 +5,7 @@ import type { EmailConnectorDefinition } from "@cinatra-ai/sdk-extensions";
 // in src/lib/register-transport-connectors.ts so this connector carries NO
 // non-SDK `@cinatra-ai/*` code dependency (SDK-only decouple).
 import { getGmailDeps } from "./deps";
+import { base64UrlEncode, parseEmailAddress } from "./mail-text";
 import { beforeSend, sendRequestError } from "./send-refusal";
 // Generic email types live in `@cinatra-ai/sdk-extensions/email-contract`, the
 // provider-neutral contract package.
@@ -52,20 +53,6 @@ function readSettings(userId?: string) {
 function writeSettings(value: GmailConnectorSettings, userId?: string) {
   const deps = getGmailDeps();
   deps.writeConnectorConfigToDatabase(getSettingsConnectorId(userId), value);
-}
-
-function parseEmailAddress(value: string | null | undefined) {
-  const normalized = String(value ?? "").trim();
-  const match = normalized.match(/<([^>]+)>/);
-  return (match?.[1] ?? normalized).trim().toLowerCase();
-}
-
-function base64UrlEncode(value: string) {
-  return Buffer.from(value, "utf8")
-    .toString("base64")
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/g, "");
 }
 
 function sanitizeHeaderValue(value: string) {
