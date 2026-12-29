@@ -24,6 +24,7 @@ project's merged pull request and release-tag history.
 
 ## Unreleased
 
+- Removed: the tools `gmail_email_send` and `gmail_email_find_reply`. Agents and clients send and look for answers through the tools of the email connector (`email_send`, `email_replies_check`), so that every email goes one way. An answer from those tools says whether and when; it no longer returns the subject, the snippet or the message ids.
 - Fixed: an email that Gmail accepted is reported as sent also when its Message-ID cannot be read afterwards. Before, the send was reported as an error although the email had left.
 - Changed: `cinatra/logo.svg` is now the current multi-colour Gmail mark.
 - ci: adopt source-leak-gate (#1)

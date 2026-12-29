@@ -425,8 +425,8 @@ export async function refreshUserGmailSendAsAddresses(userId: string) {
 // Reads the email-system-development connector config (same key written by
 // src/lib/email-system.ts saveEmailSystemDevelopmentSettings) and rewrites
 // to/cc/bcc to the override recipient when developmentModeEnabled is true.
-// Applied INSIDE sendGmailMessage so every caller path — direct, MCP via
-// gmail_email_send, or via sendEmailThroughSystem — gets the same protection.
+// Applied INSIDE sendGmailMessage so every caller path — direct, through the
+// email provider, or via sendEmailThroughSystem — gets the same protection.
 function applyDevelopmentRecipientOverride(message: EmailSystemMessage): EmailSystemMessage {
   const deps = getGmailDeps();
   const settings = deps.readConnectorConfigFromDatabase<{

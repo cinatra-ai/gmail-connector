@@ -24,7 +24,7 @@ describe("what each Gmail tool states about acting outward (cinatra#4515)", () =
     return "outward" in config ? config.outward : UNSTATED;
   }
 
-  it("states exactly: none on the four read tools, {} on send", () => {
+  it("registers three tools, none of which sends or reads mail", () => {
     const stated = Object.fromEntries(
       [...registeredConfigs()].map(([name, config]) => [name, statement(config)]),
     );
@@ -32,8 +32,6 @@ describe("what each Gmail tool states about acting outward (cinatra#4515)", () =
       gmail_status: "none",
       gmail_aliases_list: "none",
       gmail_aliases_refresh: "none",
-      gmail_email_send: {},
-      gmail_email_find_reply: "none",
     });
   });
 
@@ -43,7 +41,6 @@ describe("what each Gmail tool states about acting outward (cinatra#4515)", () =
       "gmail_status",
       "gmail_aliases_list",
       "gmail_aliases_refresh",
-      "gmail_email_find_reply",
     ]) {
       expect(configs.get(name)?.outward).toBe("none");
     }
