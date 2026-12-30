@@ -21,6 +21,7 @@
 // services arrive as DATA through `ctx.capabilities`.
 
 import "server-only";
+import { classifyGmailApiFailure } from "./gmail-api-error";
 import type {
   ExtensionHostContext,
   HostConnectorConfigService,
@@ -148,7 +149,13 @@ export function register(ctx: ExtensionHostContext): void {
       scope: "user",
       run: async ({ userId }: { userId?: string }) => {
         if (!userId) return;
-        await refreshUserGmailSendAsAddresses(userId);
+        try {
+          await refreshUserGmailSendAsAddresses(userId);
+        } catch (error) {
+          // The host goes on without a word, so the reason is named here: one code of a fixed set.
+          console.warn(`[gmail-connector] the sender addresses were not read after a save: ${classifyGmailApiFailure(error)}`);
+          throw error;
+        }
       },
     },
   });
