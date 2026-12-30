@@ -165,41 +165,37 @@ async function getMessageMetadata(messageId: string, userId?: string) {
   });
 }
 
-function normalizeSendAsAddresses(aliases: Array<{ sendAsEmail?: string }> | undefined) {
-  return [...new Set((aliases ?? []).map((alias) => String(alias.sendAsEmail ?? "").trim()).filter(Boolean))].sort((left, right) =>
-    left.localeCompare(right),
-  );
+/** What this connector reads of an entry of `users.settings.sendAs`; its other fields are not looked at. */
+type GmailSendAs = { sendAsEmail: string; displayName?: string; isPrimary?: boolean; verificationStatus?: string };
+
+function normalizeSendAsAddresses(aliases: GmailSendAs[]) {
+  return [...new Set(aliases.map((alias) => alias.sendAsEmail.trim()))].sort((left, right) => left.localeCompare(right));
 }
 
-function normalizeSendAsAliases(
-  aliases: Array<{ sendAsEmail?: string; displayName?: string }> | undefined,
-) : GmailSendAsAlias[] {
-  return (aliases ?? [])
-    .flatMap((alias) => {
-      const email = String(alias.sendAsEmail ?? "").trim();
-      if (!email) {
-        return [];
-      }
-      return [
-        {
-          email,
-          displayName: String(alias.displayName ?? "").trim() || undefined,
-        },
-      ];
-    })
+function normalizeSendAsAliases(aliases: GmailSendAs[]): GmailSendAsAlias[] {
+  return aliases
+    .map((alias) => ({ email: alias.sendAsEmail.trim(), displayName: alias.displayName?.trim() || undefined }))
     .sort((left, right) => left.email.localeCompare(right.email));
 }
 
-type GmailSendAs = { sendAsEmail?: string; displayName?: string; isPrimary?: boolean; verificationStatus?: string };
-
-/** An entry with an address, and with a name that is a text where it has one. */
-function isGmailSendAs(entry: GmailSendAs | null) {
-  return typeof entry?.sendAsEmail === "string" && entry.sendAsEmail.trim() !== "" && typeof (entry.displayName ?? "") === "string";
+/**
+ * Whether an entry has the shape that Google documents, looked at before anything is converted. The address
+ * is always there. The name can be absent or empty. Gmail states a verification status for custom "from"
+ * aliases only, and whether an address is the primary one can be absent.
+ */
+function isGmailSendAs(entry: unknown): entry is GmailSendAs {
+  if (typeof entry !== "object" || entry === null) return false;
+  const { sendAsEmail, displayName, isPrimary, verificationStatus } = entry as Record<string, unknown>;
+  const isFilled = (value: unknown) => typeof value === "string" && value.trim() !== "";
+  return isFilled(sendAsEmail) &&
+    (displayName === undefined || typeof displayName === "string") &&
+    (isPrimary === undefined || typeof isPrimary === "boolean") &&
+    (verificationStatus === undefined || isFilled(verificationStatus));
 }
 
 /** The sender addresses of the mailbox, read from Gmail now. An answer of another shape, also of one entry, is an error. */
 async function readGmailSendAs(userId?: string): Promise<GmailSendAs[]> {
-  const sendAs = (await gmailFetch<{ sendAs?: GmailSendAs[] } | null>({ pathname: "/settings/sendAs", userId }))?.sendAs;
+  const sendAs = (await gmailFetch<{ sendAs?: unknown } | null>({ pathname: "/settings/sendAs", userId }))?.sendAs;
   if (!Array.isArray(sendAs) || !sendAs.every(isGmailSendAs)) throw new Error("Gmail did not return the sender addresses of the mailbox.");
   return sendAs;
 }
@@ -210,7 +206,7 @@ async function readGmailSendAs(userId?: string): Promise<GmailSendAs[]> {
  * primary address, which has none and can always send.
  */
 function canSendAs(alias: GmailSendAs) {
-  return alias.isPrimary === true || String(alias.verificationStatus ?? "").toLowerCase() === "accepted";
+  return alias.isPrimary === true || alias.verificationStatus?.toLowerCase() === "accepted";
 }
 
 /** The addresses the connected mailbox of this person can send from now. Rejects
@@ -264,7 +260,7 @@ async function resolveGmailFromEmail(requestedFromEmail?: string, userId?: strin
     );
   }
 
-  return matchingAlias.sendAsEmail ?? requestedFromEmail ?? "";
+  return matchingAlias.sendAsEmail;
 }
 
 export async function getGmailConnectorStatus(userId?: string) {

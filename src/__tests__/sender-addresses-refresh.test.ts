@@ -60,23 +60,62 @@ it("reads the documented address and keeps the verified addresses for the shared
   expect(rows).toStrictEqual({ gmail: READ, "gmail_user:u-1": KEPT, "gmail_user:u-2": KEPT });
 });
 
-it("keeps the stored addresses when an answer has another shape, also in one entry, or names no sender address", async () => {
-  const good = { sendAsEmail: "mailbox@example.com", isPrimary: true };
-  const shape = new Error("Gmail did not return the sender addresses of the mailbox.");
-  const none = new Error("Gmail did not return a sender address of the mailbox.");
-  const answers: [unknown, Error][] = [
-    ...[undefined, null, "text", {}, { sendAs: null }, { sendAs: {} }, { sendAs: "mailbox@example.com" }].map((other): [unknown, Error] => [other, shape]),
-    ...[null, "mailbox@example.com", {}, { isPrimary: true }, ...[{}, ["mailbox@example.com"], 7, true, null, "", " \n"].map((sendAsEmail) => ({ sendAsEmail, isPrimary: true })), { ...good, displayName: {} }]
-      .flatMap((entry): [unknown, Error][] => [[{ sendAs: [entry] }, shape], [{ sendAs: [good, entry] }, shape]]),
-    [{ sendAs: [] }, none],
-    [{ sendAs: [{ sendAsEmail: "new@example.com", verificationStatus: "pending" }] }, none],
-  ];
-  for (const [other, error] of answers) {
-    answer = () => other;
-    await expect(refreshUserGmailSendAsAddresses("u-1"), JSON.stringify(other)).rejects.toStrictEqual(error);
-    await expect(refreshGmailSendAsAddresses(), JSON.stringify(other)).rejects.toStrictEqual(error);
+const SHAPE = new Error("Gmail did not return the sender addresses of the mailbox.");
+const NONE = new Error("Gmail did not return a sender address of the mailbox.");
+const primary = { sendAsEmail: "mailbox@example.com", displayName: "Ada", isPrimary: true };
+const alias = { sendAsEmail: "sales@example.com", displayName: "Sales", isPrimary: false, verificationStatus: "accepted" };
+
+/** What stays or comes under both keys after an answer: the lists, or the error and the kept ones. */
+async function expectAfter(given: unknown, expected: Error | { email: string; displayName?: string }[], what: string) {
+  rows = { gmail: KEPT, "gmail_user:u-1": KEPT, "gmail_user:u-2": KEPT };
+  answer = () => given;
+  for (const refresh of [() => refreshUserGmailSendAsAddresses("u-1"), refreshGmailSendAsAddresses]) {
+    if (expected instanceof Error) await expect(refresh(), what).rejects.toStrictEqual(expected);
+    else expect(await refresh(), what).toEqual(expected);
   }
-  expect(rows).toStrictEqual({ gmail: KEPT, "gmail_user:u-1": KEPT, "gmail_user:u-2": KEPT });
+  const row = expected instanceof Error ? KEPT : { sendAsAddresses: expected.map(({ email }) => email), sendAsAliases: expected, sendAsSyncedAt: READ.sendAsSyncedAt };
+  expect(rows, what).toEqual({ gmail: row, "gmail_user:u-1": row, "gmail_user:u-2": KEPT });
+}
+
+it("keeps the stored addresses when an answer has another shape or names no address to send from", async () => {
+  for (const other of [undefined, null, "text", 7, [], {}, { sendAs: null }, { sendAs: {} }, { sendAs: "mailbox@example.com" }]) await expectAfter(other, SHAPE, JSON.stringify(other));
+  for (const entry of [undefined, null, "mailbox@example.com", 7, true, [], {}]) {
+    await expectAfter({ sendAs: [entry] }, SHAPE, JSON.stringify(entry));
+    await expectAfter({ sendAs: [primary, entry] }, SHAPE, JSON.stringify(entry));
+  }
+  await expectAfter({ sendAs: [] }, NONE, "an empty list");
+  await expectAfter({ sendAs: [{ ...alias, verificationStatus: "pending" }] }, NONE, "an alias that is not verified alone");
+});
+
+// What each field that is read may hold, as Google documents it. "sent": Gmail sends from the alias.
+// "kept out": the entry is right, and Gmail does not send from it. "refused": the whole answer is.
+const missing = undefined;
+const FIELDS: Record<string, [value: unknown, outcome: "sent" | "kept out" | "refused", name?: string][]> = {
+  // Always there.
+  sendAsEmail: [["sales@example.com", "sent", "Sales"], [" sales@example.com ", "sent", "Sales"], [missing, "refused"], [null, "refused"], [["sales@example.com"], "refused"], [{}, "refused"], [7, "refused"], [true, "refused"], ["", "refused"], [" \n", "refused"]],
+  // Can be absent or empty: Gmail then shows the name of the primary address.
+  displayName: [["Sales", "sent", "Sales"], [missing, "sent"], ["", "sent"], [" \n", "sent"], [null, "refused"], [["Sales"], "refused"], [{}, "refused"], [7, "refused"], [true, "refused"]],
+  // Can be absent; only true makes an address the primary one.
+  isPrimary: [[false, "sent", "Sales"], [true, "sent", "Sales"], [missing, "sent", "Sales"], [null, "refused"], [[true], "refused"], [{}, "refused"], [1, "refused"], ["true", "refused"], ["", "refused"], [" ", "refused"]],
+  // Absent for the primary address; an alias without it, or with another value, is not known to be verified.
+  verificationStatus: [["accepted", "sent", "Sales"], ["pending", "kept out"], ["verificationStatusUnspecified", "kept out"], ["made-up", "kept out"], [missing, "kept out"],
+    [null, "refused"], [["accepted"], "refused"], [{}, "refused"], [7, "refused"], [true, "refused"], ["", "refused"], [" ", "refused"]],
+  // Not read, so nothing in it is refused.
+  isDefault: [[true, "sent", "Sales"], [missing, "sent", "Sales"], [null, "sent", "Sales"], [["made up"], "sent", "Sales"]],
+};
+
+it.each(Object.keys(FIELDS))("looks at %s of each entry before anything is converted", async (field) => {
+  for (const [value, outcome, name] of FIELDS[field]) {
+    const entry = Object.fromEntries(Object.entries({ ...alias, [field]: value }).filter(([, one]) => one !== missing));
+    const kept = [{ email: "mailbox@example.com", displayName: "Ada" }, ...(outcome === "sent" ? [{ email: "sales@example.com", displayName: name }] : [])];
+    await expectAfter({ sendAs: [primary, entry] }, outcome === "refused" ? SHAPE : kept, JSON.stringify({ [field]: value }));
+    await expectAfter({ sendAs: [entry, primary] }, outcome === "refused" ? SHAPE : kept, JSON.stringify({ [field]: value }));
+  }
+});
+
+it("the primary address needs no verification status and no name", async () => {
+  await expectAfter({ sendAs: [{ sendAsEmail: "mailbox@example.com", isPrimary: true }] }, [{ email: "mailbox@example.com", displayName: undefined }], "bare");
+  await expectAfter({ sendAs: [{ ...primary, verificationStatus: null }] }, SHAPE, "a status that is null");
 });
 
 it("names the connector and the kind of failure in the log when the refresh after a save fails, and nothing of the answer", async () => {
