@@ -192,10 +192,15 @@ function normalizeSendAsAliases(
 
 type GmailSendAs = { sendAsEmail?: string; displayName?: string; isPrimary?: boolean; verificationStatus?: string };
 
-/** The sender addresses of the mailbox, read from Gmail now. */
+/** An entry with an address, and with a name that is a text where it has one. */
+function isGmailSendAs(entry: GmailSendAs | null) {
+  return typeof entry?.sendAsEmail === "string" && entry.sendAsEmail.trim() !== "" && typeof (entry.displayName ?? "") === "string";
+}
+
+/** The sender addresses of the mailbox, read from Gmail now. An answer of another shape, also of one entry, is an error. */
 async function readGmailSendAs(userId?: string): Promise<GmailSendAs[]> {
-  const { sendAs } = await gmailFetch<{ sendAs?: GmailSendAs[] }>({ pathname: "/settings/sendAs", userId });
-  if (!Array.isArray(sendAs)) throw new Error("Gmail did not return the sender addresses of the mailbox.");
+  const sendAs = (await gmailFetch<{ sendAs?: GmailSendAs[] } | null>({ pathname: "/settings/sendAs", userId }))?.sendAs;
+  if (!Array.isArray(sendAs) || !sendAs.every(isGmailSendAs)) throw new Error("Gmail did not return the sender addresses of the mailbox.");
   return sendAs;
 }
 

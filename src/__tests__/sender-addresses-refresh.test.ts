@@ -60,12 +60,21 @@ it("reads the documented address and keeps the verified addresses for the shared
   expect(rows).toStrictEqual({ gmail: READ, "gmail_user:u-1": KEPT, "gmail_user:u-2": KEPT });
 });
 
-it("keeps the stored addresses when an answer names no sender address", async () => {
-  for (const other of [{}, null, { sendAs: null }, { sendAs: {} }, { sendAs: [] }, { sendAs: [{}] }, { sendAs: [null] },
-    { sendAs: [{ sendAsEmail: " ", isPrimary: true }] }, { sendAs: [{ sendAsEmail: "new@example.com", verificationStatus: "pending" }] }]) {
+it("keeps the stored addresses when an answer has another shape, also in one entry, or names no sender address", async () => {
+  const good = { sendAsEmail: "mailbox@example.com", isPrimary: true };
+  const shape = new Error("Gmail did not return the sender addresses of the mailbox.");
+  const none = new Error("Gmail did not return a sender address of the mailbox.");
+  const answers: [unknown, Error][] = [
+    ...[undefined, null, "text", {}, { sendAs: null }, { sendAs: {} }, { sendAs: "mailbox@example.com" }].map((other): [unknown, Error] => [other, shape]),
+    ...[null, "mailbox@example.com", {}, { isPrimary: true }, ...[{}, ["mailbox@example.com"], 7, true, null, "", " \n"].map((sendAsEmail) => ({ sendAsEmail, isPrimary: true })), { ...good, displayName: {} }]
+      .flatMap((entry): [unknown, Error][] => [[{ sendAs: [entry] }, shape], [{ sendAs: [good, entry] }, shape]]),
+    [{ sendAs: [] }, none],
+    [{ sendAs: [{ sendAsEmail: "new@example.com", verificationStatus: "pending" }] }, none],
+  ];
+  for (const [other, error] of answers) {
     answer = () => other;
-    await expect(refreshUserGmailSendAsAddresses("u-1"), JSON.stringify(other)).rejects.toThrow();
-    await expect(refreshGmailSendAsAddresses(), JSON.stringify(other)).rejects.toThrow();
+    await expect(refreshUserGmailSendAsAddresses("u-1"), JSON.stringify(other)).rejects.toStrictEqual(error);
+    await expect(refreshGmailSendAsAddresses(), JSON.stringify(other)).rejects.toStrictEqual(error);
   }
   expect(rows).toStrictEqual({ gmail: KEPT, "gmail_user:u-1": KEPT, "gmail_user:u-2": KEPT });
 });
@@ -75,8 +84,9 @@ it("names the connector and the kind of failure in the log when the refresh afte
   register({ capabilities: { registerProvider: (id: string, { impl }: { impl: never }) => providers.set(id, impl), resolveProviders: () => [] } } as unknown as ExtensionHostContext);
   useDeps();
   const log = vi.spyOn(console, "warn").mockImplementation(() => {});
-  answer = () => { throw Object.assign(new Error("mailbox@example.com may not"), { status: 403, reason: "insufficientPermissions" }); };
-  await expect(providers.get("nango-connection-saved")!.run({ userId: "u-1" })).rejects.toThrow();
+  const error = Object.assign(new Error("mailbox@example.com may not"), { status: 403, reason: "insufficientPermissions" });
+  answer = () => { throw error; };
+  await expect(providers.get("nango-connection-saved")!.run({ userId: "u-1" })).rejects.toBe(error);
   expect(log.mock.calls).toStrictEqual([["[gmail-connector] the sender addresses were not read after a save: scope-missing"]]);
   expect(rows["gmail_user:u-1"]).toStrictEqual(KEPT);
 });
