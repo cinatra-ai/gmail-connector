@@ -165,68 +165,41 @@ async function getMessageMetadata(messageId: string, userId?: string) {
   });
 }
 
-async function listGmailSendAsAliases() {
-  return gmailFetch<{
-    sendAs?: Array<{
-      sendAsEmail?: string;
-      displayName?: string;
-      isPrimary?: boolean;
-      isDefault?: boolean;
-      verificationStatus?: string;
-      treatAsAlias?: boolean;
-    }>;
-  }>({
-    pathname: "/configuration/sendAs",
-  });
+/** The values that Google documents, compared as they are written. */
+const VERIFICATION_STATUSES = ["accepted", "pending", "verificationStatusUnspecified"] as const;
+type VerificationStatus = (typeof VERIFICATION_STATUSES)[number];
+
+/** What this connector reads of an entry of `users.settings.sendAs`; its other fields are not looked at. */
+type GmailSendAs = { sendAsEmail: string; displayName?: string; isPrimary?: boolean; verificationStatus?: VerificationStatus };
+
+function normalizeSendAsAddresses(aliases: GmailSendAs[]) {
+  return [...new Set(aliases.map((alias) => alias.sendAsEmail.trim()))].sort((left, right) => left.localeCompare(right));
 }
 
-async function listGmailSendAsAliasesForUser(userId: string) {
-  return gmailFetch<{
-    sendAs?: Array<{
-      sendAsEmail?: string;
-      displayName?: string;
-      isPrimary?: boolean;
-      isDefault?: boolean;
-      verificationStatus?: string;
-      treatAsAlias?: boolean;
-    }>;
-  }>({
-    pathname: "/configuration/sendAs",
-    userId,
-  });
-}
-
-function normalizeSendAsAddresses(aliases: Array<{ sendAsEmail?: string }> | undefined) {
-  return [...new Set((aliases ?? []).map((alias) => String(alias.sendAsEmail ?? "").trim()).filter(Boolean))].sort((left, right) =>
-    left.localeCompare(right),
-  );
-}
-
-function normalizeSendAsAliases(
-  aliases: Array<{ sendAsEmail?: string; displayName?: string }> | undefined,
-) : GmailSendAsAlias[] {
-  return (aliases ?? [])
-    .flatMap((alias) => {
-      const email = String(alias.sendAsEmail ?? "").trim();
-      if (!email) {
-        return [];
-      }
-      return [
-        {
-          email,
-          displayName: String(alias.displayName ?? "").trim() || undefined,
-        },
-      ];
-    })
+function normalizeSendAsAliases(aliases: GmailSendAs[]): GmailSendAsAlias[] {
+  return aliases
+    .map((alias) => ({ email: alias.sendAsEmail.trim(), displayName: alias.displayName?.trim() || undefined }))
     .sort((left, right) => left.email.localeCompare(right.email));
 }
 
-type GmailSendAs = { sendAsEmail?: string; displayName?: string; isPrimary?: boolean; verificationStatus?: string };
+/**
+ * Whether an entry has the shape that Google documents, looked at before anything is converted. The address
+ * is always there. The name can be absent or empty. Gmail states a verification status for custom "from"
+ * aliases only, and whether an address is the primary one can be absent.
+ */
+function isGmailSendAs(entry: unknown): entry is GmailSendAs {
+  if (typeof entry !== "object" || entry === null) return false;
+  const { sendAsEmail, displayName, isPrimary, verificationStatus } = entry as Record<string, unknown>;
+  return typeof sendAsEmail === "string" && sendAsEmail.trim() !== "" &&
+    (displayName === undefined || typeof displayName === "string") &&
+    (isPrimary === undefined || typeof isPrimary === "boolean") &&
+    (verificationStatus === undefined || VERIFICATION_STATUSES.some((status) => status === verificationStatus));
+}
 
-/** The sender addresses of the mailbox, read from Gmail for one question. Nothing of it is kept. */
+/** The sender addresses of the mailbox, read from Gmail now. An answer of another shape, also of one entry, is an error. */
 async function readGmailSendAs(userId?: string): Promise<GmailSendAs[]> {
-  const { sendAs } = await gmailFetch<{ sendAs?: GmailSendAs[] }>({ pathname: "/settings/sendAs", userId });
-  if (!Array.isArray(sendAs)) throw new Error("Gmail did not return the sender addresses of the mailbox.");
+  const sendAs = (await gmailFetch<{ sendAs?: unknown } | null>({ pathname: "/settings/sendAs", userId }))?.sendAs;
+  if (!Array.isArray(sendAs) || !sendAs.every(isGmailSendAs)) throw new Error("Gmail did not return the sender addresses of the mailbox.");
   return sendAs;
 }
 
@@ -236,7 +209,7 @@ async function readGmailSendAs(userId?: string): Promise<GmailSendAs[]> {
  * primary address, which has none and can always send.
  */
 function canSendAs(alias: GmailSendAs) {
-  return alias.isPrimary === true || String(alias.verificationStatus ?? "").toLowerCase() === "accepted";
+  return alias.isPrimary === true || alias.verificationStatus === "accepted";
 }
 
 /** The addresses the connected mailbox of this person can send from now. Rejects
@@ -286,11 +259,11 @@ async function resolveGmailFromEmail(requestedFromEmail?: string, userId?: strin
 
   if (!canSendAs(matchingAlias)) {
     throw new Error(
-      `The Gmail send-as alias ${requestedFromEmail} is not verified yet. Verify it in Gmail administration before sending campaign emails.`,
+      `The Gmail send-as alias ${requestedFromEmail} is not verified yet. Verify it in the Gmail settings before sending campaign emails.`,
     );
   }
 
-  return matchingAlias.sendAsEmail ?? requestedFromEmail ?? "";
+  return matchingAlias.sendAsEmail;
 }
 
 export async function getGmailConnectorStatus(userId?: string) {
@@ -394,22 +367,16 @@ export async function clearStoredUserGmailSendAsAddresses(userId: string) {
   writeSettings({}, userId);
 }
 
-export async function refreshGmailSendAsAddresses() {
-  const aliases = await listGmailSendAsAliases();
-  const addresses = normalizeSendAsAddresses(aliases.sendAs);
-  const normalizedAliases = normalizeSendAsAliases(aliases.sendAs);
-  writeSettings({
-    sendAsAddresses: addresses,
-    sendAsAliases: normalizedAliases,
-    sendAsSyncedAt: new Date().toISOString(),
-  });
-  return normalizedAliases;
-}
-
-export async function refreshUserGmailSendAsAddresses(userId: string) {
-  const aliases = await listGmailSendAsAliasesForUser(userId);
-  const addresses = normalizeSendAsAddresses(aliases.sendAs);
-  const normalizedAliases = normalizeSendAsAliases(aliases.sendAs);
+/**
+ * Reads the sender addresses from Gmail and keeps those it can send from: for this person, or without one
+ * for the shared account. An answer that names none keeps the stored ones, for every account has at least
+ * its primary address.
+ */
+async function refreshSendAsAddresses(userId?: string) {
+  const aliases = (await readGmailSendAs(userId)).filter(canSendAs);
+  const addresses = normalizeSendAsAddresses(aliases);
+  if (addresses.length === 0) throw new Error("Gmail did not return a sender address of the mailbox.");
+  const normalizedAliases = normalizeSendAsAliases(aliases);
   writeSettings(
     {
       sendAsAddresses: addresses,
@@ -419,6 +386,14 @@ export async function refreshUserGmailSendAsAddresses(userId: string) {
     userId,
   );
   return normalizedAliases;
+}
+
+export async function refreshGmailSendAsAddresses() {
+  return refreshSendAsAddresses();
+}
+
+export async function refreshUserGmailSendAsAddresses(userId: string) {
+  return refreshSendAsAddresses(userId);
 }
 
 // Connector-level dev-mode redirect chokepoint.
