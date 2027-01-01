@@ -226,8 +226,12 @@ async function resolveGmailFromEmail(requestedFromEmail?: string, userId?: strin
     aliases = await readGmailSendAs(userId);
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unable to load Gmail send-as aliases.";
-    throw new Error(
-      `${message} Reconnect the Google account so Cinatra has permission to verify Gmail send-as aliases for the sender email.`,
+    throw Object.assign(
+      new Error(
+        `${message} Reconnect the Google account so Cinatra has permission to verify Gmail send-as aliases for the sender email.`,
+      ),
+      // A send refused here keeps the status of the failed read.
+      { status: (error as { status?: unknown } | null | undefined)?.status },
     );
   }
 
