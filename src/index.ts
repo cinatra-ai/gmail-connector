@@ -5,6 +5,8 @@ import type { EmailConnectorDefinition } from "@cinatra-ai/sdk-extensions";
 // in src/lib/register-transport-connectors.ts so this connector carries NO
 // non-SDK `@cinatra-ai/*` code dependency (SDK-only decouple).
 import { getGmailDeps } from "./deps";
+import { base64UrlEncode, parseEmailAddress } from "./mail-text";
+import { beforeSend, sendRequestError } from "./send-refusal";
 // Generic email types live in `@cinatra-ai/sdk-extensions/email-contract`, the
 // provider-neutral contract package.
 import type { EmailReplyMatch, EmailSendReceipt, EmailSystemMessage } from "@cinatra-ai/sdk-extensions/email-contract";
@@ -51,20 +53,6 @@ function readSettings(userId?: string) {
 function writeSettings(value: GmailConnectorSettings, userId?: string) {
   const deps = getGmailDeps();
   deps.writeConnectorConfigToDatabase(getSettingsConnectorId(userId), value);
-}
-
-function parseEmailAddress(value: string | null | undefined) {
-  const normalized = String(value ?? "").trim();
-  const match = normalized.match(/<([^>]+)>/);
-  return (match?.[1] ?? normalized).trim().toLowerCase();
-}
-
-function base64UrlEncode(value: string) {
-  return Buffer.from(value, "utf8")
-    .toString("base64")
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/g, "");
 }
 
 function sanitizeHeaderValue(value: string) {
@@ -416,13 +404,8 @@ function applyDevelopmentRecipientOverride(message: EmailSystemMessage): EmailSy
   return { ...message, to: [override], cc: [], bcc: [] };
 }
 
-/**
- * Sends one mail. It rejects only when Gmail did not accept the mail. Once
- * accepted, the mail has left and is reported as sent, with what is known of
- * it: `internetMessageId` is absent when it could not be read, and
- * `providerMessageId` is blank when Gmail named none.
- */
-export async function sendGmailMessage(rawMessage: EmailSystemMessage, options?: { userId?: string }): Promise<EmailSendReceipt> {
+/** The send request for one mail. Nothing has been sent while this runs. */
+async function prepareGmailSend(rawMessage: EmailSystemMessage, options?: { userId?: string }) {
   const message = applyDevelopmentRecipientOverride(rawMessage);
   await getGmailDeps().oauth.refreshAccessTokenIfNeeded(options?.userId ? { userId: options.userId, connectorKey: "gmail" } : undefined);
   const fromEmail = await resolveGmailFromEmail(message.fromEmail, options?.userId);
@@ -445,7 +428,7 @@ export async function sendGmailMessage(rawMessage: EmailSystemMessage, options?:
     message.textBody,
   ];
 
-  const accepted = await gmailFetch<{ id?: unknown; threadId?: unknown } | null>({
+  return {
     pathname: "/messages/send",
     method: "POST",
     body: {
@@ -453,7 +436,25 @@ export async function sendGmailMessage(rawMessage: EmailSystemMessage, options?:
       ...(message.providerThreadId ? { threadId: message.providerThreadId } : {}),
     },
     userId: options?.userId,
-  });
+  };
+}
+
+/**
+ * Sends one mail. Once Gmail accepted it, the mail has left and is reported as
+ * sent, with what is known of it: `internetMessageId` is absent when it could
+ * not be read, and `providerMessageId` is blank when Gmail named none. A
+ * failure with the code `tool_error` says that nothing was sent; any other one
+ * leaves open whether the mail is out.
+ */
+export async function sendGmailMessage(rawMessage: EmailSystemMessage, options?: { userId?: string }): Promise<EmailSendReceipt> {
+  const request = await beforeSend(() => prepareGmailSend(rawMessage, options));
+
+  let accepted: { id?: unknown; threadId?: unknown } | null;
+  try {
+    accepted = await gmailFetch<{ id?: unknown; threadId?: unknown } | null>(request);
+  } catch (error) {
+    throw sendRequestError(error);
+  }
 
   const sentAt = new Date().toISOString();
   const { id, threadId } = accepted ?? {};
