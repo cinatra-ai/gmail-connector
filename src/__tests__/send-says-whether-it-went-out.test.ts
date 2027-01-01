@@ -52,7 +52,7 @@ const send = (message = MAIL as Record<string, unknown>) =>
     () => {
       throw new Error("the send did not fail");
     },
-    (error: Error & { code?: string }) => error,
+    (error: Error & { code?: string; status?: number }) => error,
   );
 
 afterEach(() => {
@@ -76,6 +76,21 @@ describe("a failure before the send request is a refusal", () => {
     const error = await send(message);
     expect(error.message).toContain(text);
     expect(error.code).toBe("tool_error");
+    expect(posts).toBe(0);
+  });
+});
+
+// The email connector answers "no email was sent" from the HTTP status of the
+// error that a send throws, so a refusal that loses the status is not answered.
+describe("a refusal keeps the HTTP status of the failed call", () => {
+  it.each([400, 403])("after HTTP %i for the send request", async (status) => {
+    useGmail({ send: failWith("Invalid To header", status) });
+    expect((await send()).status).toBe(status);
+  });
+
+  it("after HTTP 401 before the send request", async () => {
+    useGmail({ token: failWith("Invalid Credentials", 401) });
+    expect((await send()).status).toBe(401);
     expect(posts).toBe(0);
   });
 });
@@ -104,6 +119,7 @@ describe("a failed send request", () => {
       "Gmail did not confirm the send, so the email may be out. Check the Sent folder of the mailbox before you send it again.",
     );
     expect(error.code).toBeUndefined();
+    expect(error.status).toBeUndefined();
     expect(posts).toBe(1);
   });
 });

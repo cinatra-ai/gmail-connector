@@ -24,6 +24,7 @@ project's merged pull request and release-tag history.
 
 ## Unreleased
 
+- Fixed: a refused send keeps the HTTP status of the failed call, so the email connector again answers that no email was sent.
 - Changed: two text helpers of the send no longer use a regular expression that is slow on some inputs; their results are the same.
 - Fixed: a failed send now says whether the email may be out. A failure before the send request, and a request that Gmail refused, say that nothing was sent (error code `tool_error`). Without a clear answer from Gmail the error says to check the Sent folder before sending again.
 - Removed: the tools `gmail_email_send` and `gmail_email_find_reply`. Agents and clients send and look for answers through the tools of the email connector (`email_send`, `email_replies_check`), so that every email goes one way. An answer from those tools says whether and when; it no longer returns the subject, the snippet or the message ids.
