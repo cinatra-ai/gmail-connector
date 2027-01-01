@@ -12,13 +12,14 @@ const MAIL = { to: ["ada@example.com"], subject: "Hello", textBody: "Body" };
 
 type Mailbox = {
   send?: () => unknown;
+  sendAs?: () => unknown;
   token?: () => unknown;
   connection?: unknown;
   development?: unknown;
 };
 let posts = 0;
 
-function useGmail({ send, token, connection, development }: Mailbox): void {
+function useGmail({ send, sendAs, token, connection, development }: Mailbox): void {
   posts = 0;
   registerGmailConnector({
     readConnectorConfigFromDatabase: (id: string, fallback: unknown) =>
@@ -34,7 +35,7 @@ function useGmail({ send, token, connection, development }: Mailbox): void {
       refreshAccessTokenIfNeeded: async () =>
         token ? token() : { accessToken: "t", accountEmail: connection === null ? "" : "mailbox@example.com" },
       apiFetch: async ({ url }: { url: string }) => {
-        if (url.endsWith("/settings/sendAs")) return { sendAs: [] };
+        if (url.endsWith("/settings/sendAs")) return sendAs ? sendAs() : { sendAs: [] };
         if (!url.endsWith("/messages/send")) return { payload: { headers: [] } };
         posts += 1;
         return send ? send() : { id: "m-1" };
@@ -91,6 +92,14 @@ describe("a refusal keeps the HTTP status of the failed call", () => {
   it("after HTTP 401 before the send request", async () => {
     useGmail({ token: failWith("Invalid Credentials", 401) });
     expect((await send()).status).toBe(401);
+    expect(posts).toBe(0);
+  });
+
+  it("after HTTP 403 for the read of the sender addresses", async () => {
+    useGmail({ sendAs: failWith("Insufficient Permission", 403) });
+    const error = await send({ ...MAIL, fromEmail: "other@example.com" });
+    expect(error.message).toContain("verify Gmail send-as aliases");
+    expect(error.status).toBe(403);
     expect(posts).toBe(0);
   });
 });
